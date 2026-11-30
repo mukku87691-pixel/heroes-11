@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HEROES 11</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f7f8fb;font-family:Arial,sans-serif}header{padding:22px 18px;background:#111c30}h1{margin:0;color:#f6bd42}header p,.muted{color:#b9c5d7}main{max-width:760px;margin:auto;padding:18px}.card{background:#142138;border:1px solid #293c59;border-radius:16px;padding:18px;margin:16px 0}h2{margin:0 0 14px}label{display:block;margin:12px 0 6px;color:#c6d1e2}input,textarea{width:100%;padding:13px;border-radius:10px;border:1px solid #435675;background:#0c1729;color:white;font-size:16px}textarea{min-height:110px}button{border:0;border-radius:10px;padding:11px 15px;background:#f2b93e;color:#172033;font-weight:bold;font-size:15px;margin-top:10px}button:disabled{opacity:.5}.status{padding:11px;border-radius:9px;background:#0d192c;margin-top:12px;white-space:pre-wrap}.team{border-top:1px solid #30425e;padding:14px 0}.team strong{color:#ffd36c;font-size:18px}.player-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #263956}.player-row span{overflow-wrap:anywhere}.remove-btn{background:#d95b5b;color:white;margin:0;white-space:nowrap}.add-row{display:flex;gap:8px;margin-top:12px}.add-row input{min-width:0}.add-btn{margin:0;white-space:nowrap}.note{font-size:13px;line-height:1.5}
+</style></head><body>
+<header><h1>🏏 HEROES 11</h1><p>India Cricket Community • टीम बनाओ, खिलाड़ियों को जोड़ो और आगे बढ़ो</p></header>
+<main>
+<div class="card"><h2>Database Connection</h2><div id="connection" class="status">Firebase से कनेक्ट हो रहा है...</div></div>
+<div class="card"><h2>Create Team / टीम बनाएं</h2><label for="teamName">Team name</label><input id="teamName" placeholder="जैसे Pindwara King's"><label for="players">Players (एक नाम प्रति लाइन)</label><textarea id="players" placeholder="Ritik&#10;Mohit&#10;Raj"></textarea><button id="saveTeam" disabled>Save Team</button><div id="message" class="status">कनेक्शन का इंतज़ार करें...</div></div>
+<div class="card"><h2>Teams / सभी टीमें</h2><div id="teams" class="muted">अभी टीमें लोड हो रही हैं...</div></div>
+<p class="muted note">यह शुरुआती टेस्ट वर्ज़न है। टीम में बदलाव केवल उसी अकाउंट से होगा जिसने टीम बनाई थी। सार्वजनिक लॉन्च से पहले सुरक्षा नियमों और स्कोरिंग सिस्टम की जाँच जरूरी है।</p>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInAnonymously,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,addDoc,query,orderBy,onSnapshot,serverTimestamp,doc,updateDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const firebaseConfig={apiKey:"AIzaSyD7vgHTjr2fs18peopbJ6IKDFdJawgXT4U",authDomain:"heroes-11-1aa88.firebaseapp.com",projectId:"heroes-11-1aa88",storageBucket:"heroes-11-1aa88.firebasestorage.app",messagingSenderId:"98330884539",appId:"1:98330884539:web:324ba7e080394f9f646c9e"};
+const connection=document.getElementById("connection"),message=document.getElementById("message"),saveButton=document.getElementById("saveTeam"),teamsBox=document.getElementById("teams");
+let db,currentUser,teamDocs=[];
+function renderTeams(){
+ teamsBox.replaceChildren();
+ if(!teamDocs.length){teamsBox.textContent="अभी कोई टीम नहीं बनी है।";return;}
+ teamDocs.forEach(({id,data})=>{
+  const wrap=document.createElement("section");wrap.className="team";
+  const title=document.createElement("strong");title.textContent=data.name||"Unnamed team";wrap.append(title);
+  const players=Array.isArray(data.players)?data.players:[];
+  if(!players.length){const p=document.createElement("p");p.className="muted";p.textContent="अभी खिलाड़ी नहीं जोड़े गए।";wrap.append(p);}
+  players.forEach((player,i)=>{
+   const row=document.createElement("div");row.className="player-row";
+   const name=document.createElement("span");name.textContent=player;row.append(name);
+   if(data.ownerId===currentUser?.uid){const btn=document.createElement("button");btn.className="remove-btn";btn.textContent="हटाएँ";btn.onclick=()=>savePlayers(id,players.filter((_,n)=>n!==i),"खिलाड़ी हट गया।");row.append(btn);}
+   wrap.append(row);
+  });
+  if(data.ownerId===currentUser?.uid){
+   const form=document.createElement("div");form.className="add-row";
+   const input=document.createElement("input");input.placeholder="नए खिलाड़ी का नाम";
+   const btn=document.createElement("button");btn.className="add-btn";btn.textContent="जोड़ें";
+   btn.onclick=()=>{const n=input.value.trim();if(!n){message.textContent="पहले खिलाड़ी का नाम लिखें।";return;}if(players.some(p=>p.toLowerCase()===n.toLowerCase())){message.textContent="यह खिलाड़ी पहले से टीम में है।";return;}savePlayers(id,[...players,n],"खिलाड़ी टीम में जुड़ गया।");};
+   form.append(input,btn);wrap.append(form);
+  }else{const p=document.createElement("p");p.className="muted note";p.textContent="इस टीम में बदलाव केवल टीम बनाने वाला अकाउंट कर सकता है।";wrap.append(p);}
+  teamsBox.append(wrap);
+ });
+}
+async function savePlayers(id,list,ok){
+ try{await updateDoc(doc(db,"teams",id),{players:list});message.textContent="✅ "+ok;}
+ catch(e){message.textContent="❌ बदलाव सेव नहीं हुआ: "+e.message+"। उसी अकाउंट से खोलें जिसने टीम बनाई थी।";}
+}
+try{
+ const app=initializeApp(firebaseConfig),auth=getAuth(app);db=getFirestore(app);await signInAnonymously(auth);
+ onAuthStateChanged(auth,user=>{if(!user)return;currentUser=user;connection.textContent="✅ Firebase connected — Guest sign-in active";saveButton.disabled=false;message.textContent="टीम का नाम और खिलाड़ियों के नाम भरकर Save Team दबाएँ।";
+ const q=query(collection(db,"teams"),orderBy("createdAt","desc"));
+ onSnapshot(q,s=>{teamDocs=s.docs.map(d=>({id:d.id,data:d.data()}));renderTeams();},e=>teamsBox.textContent="Load error: "+e.message);
+ });
+}catch(e){connection.textContent="❌ Firebase connection error: "+e.message;message.textContent="Firebase Authentication और Firestore Rules जाँचें।";}
+saveButton.onclick=async()=>{const name=document.getElementById("teamName").value.trim(),players=document.getElementById("players").value.split("\n").map(x=>x.trim()).filter(Boolean);if(!name){message.textContent="पहले Team name भरें।";return;}if(!currentUser){message.textContent="Firebase sign-in तैयार नहीं है।";return;}saveButton.disabled=true;try{await addDoc(collection(db,"teams"),{name,players,ownerId:currentUser.uid,createdAt:serverTimestamp()});message.textContent="✅ टीम Firebase में सेव हो गई!";document.getElementById("teamName").value="";document.getElementById("players").value="";}catch(e){message.textContent="❌ Save error: "+e.message;}finally{saveButton.disabled=false;}};
+</script></body></html>
