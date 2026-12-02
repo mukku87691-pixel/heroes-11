@@ -38,7 +38,7 @@ function renderTournaments(){
       <label>Team B</label><select id="tb-${t.id}"><option value="">टीम चुनें</option>${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
       <label>Overs</label><select id="ov-${t.id}"><option>5</option><option>10</option><option selected>20</option><option>50</option></select>
       <button onclick="createTournamentMatch('${t.id}')">टूर्नामेंट मैच बनाएं</button>
-      <h3>मैच रिकॉर्ड</h3><div id="tourmatches-${t.id}"></div>
+      <h3>मैच रिकॉर्ड</h3><div id="tourmatches-${t.id}"></div><hr><h3>🏆 Knockout Stage</h3><div id="bracket-${t.id}"></div><button onclick="generateSemifinals('${t.id}')">सेमीफाइनल बनाएं (Top 4)</button><button class="secondary" onclick="generateFinal('${t.id}')">फाइनल बनाएं</button>
     </div></div>`).join(""):'अभी कोई टूर्नामेंट नहीं है।';
 }
 $("saveTournament").onclick=async()=>{let name=$("tournamentName").value.trim(),ids=[...$("tournamentTeams").selectedOptions].map(o=>o.value),chosen=teams.filter(t=>ids.includes(t.id)).map(t=>({id:t.id,name:t.name}));if(!name)return $("tournamentMsg").textContent="टूर्नामेंट का नाम लिखें।";if(chosen.length<2)return $("tournamentMsg").textContent="कम-से-कम 2 टीमें चुनें।";try{await addDoc(collection(db,"tournaments"),{name,teams:chosen,status:"Upcoming",ownerId:uid,createdAt:serverTimestamp()});$("tournamentName").value="";[...$("tournamentTeams").options].forEach(o=>o.selected=false);$("tournamentMsg").textContent="टूर्नामेंट सेव हो गया!";}catch(e){$("tournamentMsg").textContent=e.message;}};
@@ -85,11 +85,16 @@ window.createTournamentMatch=async id=>{
     alert("टूर्नामेंट मैच बन गया!"); renderTournamentMatches(id);
   }catch(e){alert(e.message);}
 };
-window.renderTournamentMatches=id=>{
-  const box=$("tourmatches-"+id); if(!box)return;
-  const list=matches.filter(m=>m.tournamentId===id);
-  box.innerHTML=list.length?list.map(m=>`<div class="status"><b>${esc(m.teamA)} vs ${esc(m.teamB)}</b><div>${m.runs||0}/${m.wickets||0}</div><div>${esc(m.status||"")}</div><button onclick="openMatchScoring('${m.id}')">स्कोरिंग खोलें</button></div>`).join(""):"अभी कोई मैच नहीं है।";
-};
-
-window.openMatchScoring=id=>{const el=$("match-"+id);if(el){el.scrollIntoView({behavior:"smooth",block:"start"});el.style.outline="3px solid #16a34a";setTimeout(()=>el.style.outline="",2500);}else{alert("मैच स्कोरिंग सूची में नहीं मिला।");}};
-</script></body></html>
+function tournamentStandings(id){
+ const list=matches.filter(m=>m.tournamentId===id&&m.status==="Finished"&&m.stage!=="Semifinal"&&m.stage!=="Final");
+ const t=tournaments.find(x=>x.id===id); const rows={};
+ (t?.teams||[]).forEach(team=>rows[team.name]={played:0,won:0,lost:0,tied:0,points:0});
+ list.forEach(m=>{let a=rows[m.teamA],b=rows[m.teamB];if(!a||!b)return;a.played++;b.played++;let r=String(m.result||"");let winner=r.includes(m.teamA+" जीती")||r.includes(m.teamA+" ने")?m.teamA:r.includes(m.teamB+" जीती")||r.includes(m.teamB+" ने")?m.teamB:null;if(!winner&&r.includes("टाई")){a.tied++;b.tied++;a.points++;b.points++;}else if(winner===m.teamA){a.won++;a.points+=2;b.lost++;}else if(winner===m.teamB){b.won++;b.points+=2;a.lost++;}});
+ return Object.entries(rows).sort((a,b)=>b[1].points-a[1].points||b[1].won-a[1].won||a[0].localeCompare(b[0]));
+}
+window.generateSemifinals=async id=>{
+ const t=tournaments.find(x=>x.id===id);if(!t)return;
+ const existing=matches.filter(m=>m.tournamentId===id&&m.stage==="Semifinal");
+ if(existing.length){alert("सेमीफाइनल पहले से बने हुए हैं।");return;}
+ const standings=tournamentStandings(id);
+ if(standings.length<4){alert("सेमीफाइनल के लिए कम-से-कम 4 टीमें चाहिए।");return;
