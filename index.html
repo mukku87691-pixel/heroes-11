@@ -98,3 +98,94 @@ window.generateSemifinals=async id=>{
  if(existing.length){alert("सेमीफाइनल पहले से बने हुए हैं।");return;}
  const standings=tournamentStandings(id);
  if(standings.length<4){alert("सेमीफाइनल के लिए कम-से-कम 4 टीमें चाहिए।");return;
+ const top4=standings.slice(0,4);
+ const pairs=[[top4[0][0],top4[3][0]],[top4[1][0],top4[2][0]]];
+
+ try{
+   for(let i=0;i<2;i++){
+     const a=t.teams.find(x=>x.name===pairs[i][0]);
+     const b=t.teams.find(x=>x.name===pairs[i][1]);
+     if(!a||!b)continue;
+     await addDoc(collection(db,"matches"),{
+       teamAId:a.id,teamA:a.name,
+       teamBId:b.id,teamB:b.name,
+       overs:20,runs:0,wickets:0,balls:0,
+       innings:1,status:"Live",
+       innings1Scorecard:blank(),
+       innings2Scorecard:blank(),
+       tournamentId:id,tournamentName:t.name,
+       stage:"Semifinal",ownerId:uid,
+       createdAt:serverTimestamp()
+     });
+   }
+   alert("दोनों सेमीफाइनल मैच बन गए!");
+ }catch(e){alert(e.message);}
+};
+
+function getWinner(m){
+ const r=String(m.result||"");
+ if(r.includes(m.teamA+" जीती")||r.includes(m.teamA+" ने"))return m.teamA;
+ if(r.includes(m.teamB+" जीती")||r.includes(m.teamB+" ने"))return m.teamB;
+ return null;
+}
+
+window.generateFinal=async id=>{
+ const t=tournaments.find(x=>x.id===id);
+ if(!t)return;
+ const existing=matches.some(m=>m.tournamentId===id&&m.stage==="Final");
+ if(existing)return alert("फाइनल पहले से बन चुका है।");
+
+ const semis=matches.filter(m=>m.tournamentId===id&&m.stage==="Semifinal");
+ if(semis.length!==2||semis.some(m=>m.status!=="Finished"))
+   return alert("पहले दोनों सेमीफाइनल पूरे करें।");
+
+ const winners=semis.map(getWinner);
+ if(winners.some(x=>!x))return alert("सेमीफाइनल का विजेता नहीं मिला।");
+
+ const a=t.teams.find(x=>x.name===winners[0]);
+ const b=t.teams.find(x=>x.name===winners[1]);
+ if(!a||!b)return alert("विजेता टीम नहीं मिली।");
+
+ try{
+   await addDoc(collection(db,"matches"),{
+     teamAId:a.id,teamA:a.name,
+     teamBId:b.id,teamB:b.name,
+     overs:20,runs:0,wickets:0,balls:0,
+     innings:1,status:"Live",
+     innings1Scorecard:blank(),
+     innings2Scorecard:blank(),
+     tournamentId:id,tournamentName:t.name,
+     stage:"Final",ownerId:uid,
+     createdAt:serverTimestamp()
+   });
+   alert("फाइनल मैच बन गया!");
+ }catch(e){alert(e.message);}
+};
+
+window.renderTournamentMatches=id=>{
+ const box=$("tourmatches-"+id);
+ if(!box)return;
+ const list=matches.filter(m=>m.tournamentId===id);
+ box.innerHTML=list.length?list.map(m=>
+ `<div class="team">
+ <b>${esc(m.stage||"League Match")}: ${esc(m.teamA)} vs ${esc(m.teamB)}</b>
+ <div>${m.runs||0}/${m.wickets||0} • ${esc(m.status)}</div>
+ ${m.result?`<div>${esc(m.result)}</div>`:""}
+ <button onclick="document.getElementById('match-${m.id}')?.scrollIntoView({behavior:'smooth'})">स्कोरिंग खोलें</button>
+ </div>`).join(""):"अभी कोई टूर्नामेंट मैच नहीं है।";
+
+ const bracket=$("bracket-"+id);
+ if(bracket){
+   const semis=list.filter(m=>m.stage==="Semifinal");
+   const final=list.find(m=>m.stage==="Final");
+   bracket.innerHTML=
+   "<b>सेमीफाइनल</b><br>"+
+   (semis.map(m=>esc(m.teamA)+" vs "+esc(m.teamB)+" — "+esc(m.status)).join("<br>")||"अभी नहीं बने")+
+   "<br><br><b>फाइनल</b><br>"+
+   (final?esc(final.teamA)+" vs "+esc(final.teamB)+" — "+esc(final.status):"अभी नहीं बना");
+ }
+};
+
+</script>
+</body>
+</html>
