@@ -26,9 +26,23 @@ signInAnonymously(auth).catch(e=>$("connection").textContent=e.message);
 onAuthStateChanged(auth,u=>{if(!u)return;uid=u.uid;$("connection").textContent="Firebase Connected • Guest Sign-in Active";listenTeams();listenMatches();listenTournaments();});
 function listenTeams(){onSnapshot(query(collection(db,"teams"),where("ownerId","==",uid)),s=>{teams=s.docs.map(d=>({id:d.id,...d.data()}));$("teams").innerHTML=teams.length?teams.map(t=>`<div class="team"><b>${esc(t.name)}</b><div>${(t.players||[]).map(p=>`<span class="player">${esc(p)}</span>`).join("")}</div></div>`).join(""):"अभी कोई टीम नहीं है।";["teamA","teamB"].forEach(id=>{let old=$(id).value;$(id).innerHTML='<option value="">टीम चुनें</option>'+teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join("");if(teams.some(t=>t.id===old))$(id).value=old;});let multi=$("tournamentTeams"),oldSelected=[...multi.selectedOptions].map(o=>o.value);multi.innerHTML=teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join("");[...multi.options].forEach(o=>{if(oldSelected.includes(o.value))o.selected=true;});});}
 function listenTournaments(){onSnapshot(query(collection(db,"tournaments"),where("ownerId","==",uid)),s=>{tournaments=s.docs.map(d=>({id:d.id,...d.data()}));renderTournaments();},e=>$('tournaments').textContent=e.message);}
-function renderTournaments(){$("tournaments").innerHTML=tournaments.length?tournaments.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(t=>`<div class="team"><b>${esc(t.name)}</b><div class="small">टीमें: ${(t.teams||[]).map(x=>esc(x.name)).join(", ")}</div><div class="small">स्थिति: ${esc(t.status||"Upcoming")}</div></div>`).join(""):'अभी कोई टूर्नामेंट नहीं है।';}
+function renderTournaments(){
+  const sorted=[...tournaments].sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+  $("tournaments").innerHTML=sorted.length?sorted.map(t=>`<div class="team">
+    <b>🏆 ${esc(t.name)}</b>
+    <div class="small">टीमें: ${(t.teams||[]).map(x=>esc(x.name)).join(", ")}</div>
+    <div class="small">स्थिति: ${esc(t.status||"Upcoming")}</div>
+    <button onclick="openTournament('${t.id}')">टूर्नामेंट खोलें</button>
+    <div id="tour-${t.id}" style="display:none;margin-top:12px">
+      <label>Team A</label><select id="ta-${t.id}"><option value="">टीम चुनें</option>${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
+      <label>Team B</label><select id="tb-${t.id}"><option value="">टीम चुनें</option>${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
+      <label>Overs</label><select id="ov-${t.id}"><option>5</option><option>10</option><option selected>20</option><option>50</option></select>
+      <button onclick="createTournamentMatch('${t.id}')">टूर्नामेंट मैच बनाएं</button>
+      <h3>मैच रिकॉर्ड</h3><div id="tourmatches-${t.id}"></div>
+    </div></div>`).join(""):'अभी कोई टूर्नामेंट नहीं है।';
+}
 $("saveTournament").onclick=async()=>{let name=$("tournamentName").value.trim(),ids=[...$("tournamentTeams").selectedOptions].map(o=>o.value),chosen=teams.filter(t=>ids.includes(t.id)).map(t=>({id:t.id,name:t.name}));if(!name)return $("tournamentMsg").textContent="टूर्नामेंट का नाम लिखें।";if(chosen.length<2)return $("tournamentMsg").textContent="कम-से-कम 2 टीमें चुनें।";try{await addDoc(collection(db,"tournaments"),{name,teams:chosen,status:"Upcoming",ownerId:uid,createdAt:serverTimestamp()});$("tournamentName").value="";[...$("tournamentTeams").options].forEach(o=>o.selected=false);$("tournamentMsg").textContent="टूर्नामेंट सेव हो गया!";}catch(e){$("tournamentMsg").textContent=e.message;}};
-function listenMatches(){onSnapshot(query(collection(db,"matches"),where("ownerId","==",uid)),s=>{matches=s.docs.map(d=>({id:d.id,...d.data()}));renderMatches();renderHistory();},e=>$("matches").textContent=e.message);}
+function listenMatches(){onSnapshot(query(collection(db,"matches"),where("ownerId","==",uid)),s=>{matches=s.docs.map(d=>({id:d.id,...d.data()}));renderMatches();renderHistory();tournaments.forEach(t=>renderTournamentMatches(t.id));},e=>$("matches").textContent=e.message);}
 $("saveTeam").onclick=async()=>{let name=$("teamName").value.trim();if(!name)return $("teamMsg").textContent="टीम का नाम लिखें।";let players=$("playerNames").value.split("\n").map(x=>x.trim()).filter(Boolean);try{await addDoc(collection(db,"teams"),{name,players,ownerId:uid,createdAt:serverTimestamp()});$("teamName").value="";$("playerNames").value="";$("teamMsg").textContent="टीम सेव हो गई!";}catch(e){$("teamMsg").textContent=e.message;}};
 $("createMatch").onclick=async()=>{let a=teams.find(t=>t.id===$("teamA").value),b=teams.find(t=>t.id===$("teamB").value),overs=Number($("overs").value);if(!a||!b)return $("matchMsg").textContent="दोनों टीमें चुनें।";if(a.id===b.id)return $("matchMsg").textContent="दो अलग टीमें चुनें।";try{await addDoc(collection(db,"matches"),{teamAId:a.id,teamA:a.name,teamBId:b.id,teamB:b.name,overs,runs:0,wickets:0,balls:0,innings:1,status:"Live",innings1Scorecard:blank(),innings2Scorecard:blank(),ownerId:uid,createdAt:serverTimestamp()});$("matchMsg").textContent="मैच बन गया!";}catch(e){$("matchMsg").textContent=e.message;}};
 function teamFor(m,inn){let id=inn===2?m.teamBId:m.teamAId;return teams.find(t=>t.id===id)||{players:[]};}
@@ -54,101 +68,27 @@ async function addBall(id,r,w=0){let m=matches.find(x=>x.id===id);if(!m||m.statu
 window.score=(id,r)=>addBall(id,r);window.wicket=id=>addBall(id,0,1);
 window.startSecond=async id=>{let m=matches.find(x=>x.id===id);if(!m||m.innings!==1)return;try{await updateDoc(doc(db,"matches",id),{innings1Runs:m.runs||0,innings1Wickets:m.wickets||0,target:(m.runs||0)+1,innings:2,runs:0,wickets:0,balls:0,status:"Live",striker:"",nonStriker:"",bowler:""});}catch(e){alert(e.message);}};
 window.finish=async id=>{let m=matches.find(x=>x.id===id);let result=(m.runs||0)>(m.innings1Runs||0)?`${m.teamB} जीती`:(m.runs||0)===(m.innings1Runs||0)?"मैच टाई":`${m.teamA} जीती`;try{await updateDoc(doc(db,"matches",id),{status:"Finished",result});}catch(e){alert(e.message);}};
- // HEROES 11 - Tournament Open & Match Feature
 
-function renderTournaments(){
-  $("tournaments").innerHTML = tournaments.length
-  ? tournaments.map(t => `
-    <div class="team">
-      <h3>🏆 ${esc(t.name)}</h3>
-      <div class="small">टीमें: ${(t.teams||[]).map(x=>esc(x.name)).join(", ")}</div>
-      <div class="small">स्थिति: ${esc(t.status||"Upcoming")}</div>
-
-      <button onclick="openTournament('${t.id}')">
-        टूर्नामेंट खोलें
-      </button>
-
-      <div id="tour-${t.id}" style="display:none;margin-top:12px">
-        <label>Team A</label>
-        <select id="ta-${t.id}">
-          <option value="">टीम चुनें</option>
-          ${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}
-        </select>
-
-        <label>Team B</label>
-        <select id="tb-${t.id}">
-          <option value="">टीम चुनें</option>
-          ${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}
-        </select>
-
-        <label>Overs</label>
-        <select id="ov-${t.id}">
-          <option>5</option><option>10</option>
-          <option selected>20</option><option>50</option>
-        </select>
-
-        <button onclick="createTournamentMatch('${t.id}')">
-          टूर्नामेंट मैच बनाएं
-        </button>
-
-        <h3>मैच रिकॉर्ड</h3>
-        <div id="tourmatches-${t.id}"></div>
-      </div>
-    </div>
-  `).join("")
-  : "अभी कोई टूर्नामेंट नहीं है।";
-}
-
-window.openTournament = id => {
-  const box = $("tour-"+id);
-  box.style.display = box.style.display==="none" ? "block" : "none";
+window.openTournament=id=>{
+  const box=$("tour-"+id); if(!box)return;
+  box.style.display=box.style.display==="none"?"block":"none";
   renderTournamentMatches(id);
 };
-
-window.createTournamentMatch = async id => {
-  const t = tournaments.find(x=>x.id===id);
-  const a = (t.teams||[]).find(x=>x.id===$("ta-"+id).value);
-  const b = (t.teams||[]).find(x=>x.id===$("tb-"+id).value);
-
-  if(!a || !b) return alert("दोनों टीमें चुनें।");
-  if(a.id===b.id) return alert("दो अलग टीमें चुनें।");
-
-  try {
-    await addDoc(collection(db,"matches"),{
-      teamAId:a.id, teamA:a.name,
-      teamBId:b.id, teamB:b.name,
-      overs:Number($("ov-"+id).value),
-      runs:0,wickets:0,balls:0,innings:1,
-      status:"Live",
-      innings1Scorecard:blank(),
-      innings2Scorecard:blank(),
-      tournamentId:id,
-      tournamentName:t.name,
-      ownerId:uid,
-      createdAt:serverTimestamp()
-    });
-
-    alert("टूर्नामेंट मैच बन गया!");
-    renderTournamentMatches(id);
-  } catch(e) {
-    alert(e.message);
-  }
+window.createTournamentMatch=async id=>{
+  const t=tournaments.find(x=>x.id===id); if(!t)return;
+  const a=(t.teams||[]).find(x=>x.id===$("ta-"+id).value);
+  const b=(t.teams||[]).find(x=>x.id===$("tb-"+id).value);
+  if(!a||!b)return alert("दोनों टीमें चुनें।");
+  if(a.id===b.id)return alert("दो अलग टीमें चुनें।");
+  try{
+    await addDoc(collection(db,"matches"),{teamAId:a.id,teamA:a.name,teamBId:b.id,teamB:b.name,overs:Number($("ov-"+id).value),runs:0,wickets:0,balls:0,innings:1,status:"Live",innings1Scorecard:blank(),innings2Scorecard:blank(),tournamentId:id,tournamentName:t.name,ownerId:uid,createdAt:serverTimestamp()});
+    alert("टूर्नामेंट मैच बन गया!"); renderTournamentMatches(id);
+  }catch(e){alert(e.message);}
 };
-
-window.renderTournamentMatches = id => {
-  const box=$("tourmatches-"+id);
-  if(!box) return;
-
+window.renderTournamentMatches=id=>{
+  const box=$("tourmatches-"+id); if(!box)return;
   const list=matches.filter(m=>m.tournamentId===id);
-
-  box.innerHTML=list.length
-    ? list.map(m=>`
-      <div class="status">
-        <b>${esc(m.teamA)} vs ${esc(m.teamB)}</b>
-        <div>${m.runs||0}/${m.wickets||0}</div>
-        <div>${esc(m.status)}</div>
-      </div>
-    `).join("")
-    : "अभी कोई मैच नहीं है।";
+  box.innerHTML=list.length?list.map(m=>`<div class="status"><b>${esc(m.teamA)} vs ${esc(m.teamB)}</b><div>${m.runs||0}/${m.wickets||0}</div><div>${esc(m.status||"")}</div></div>`).join(""):"अभी कोई मैच नहीं है।";
 };
+
 </script></body></html>
