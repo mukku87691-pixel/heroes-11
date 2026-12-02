@@ -54,4 +54,101 @@ async function addBall(id,r,w=0){let m=matches.find(x=>x.id===id);if(!m||m.statu
 window.score=(id,r)=>addBall(id,r);window.wicket=id=>addBall(id,0,1);
 window.startSecond=async id=>{let m=matches.find(x=>x.id===id);if(!m||m.innings!==1)return;try{await updateDoc(doc(db,"matches",id),{innings1Runs:m.runs||0,innings1Wickets:m.wickets||0,target:(m.runs||0)+1,innings:2,runs:0,wickets:0,balls:0,status:"Live",striker:"",nonStriker:"",bowler:""});}catch(e){alert(e.message);}};
 window.finish=async id=>{let m=matches.find(x=>x.id===id);let result=(m.runs||0)>(m.innings1Runs||0)?`${m.teamB} जीती`:(m.runs||0)===(m.innings1Runs||0)?"मैच टाई":`${m.teamA} जीती`;try{await updateDoc(doc(db,"matches",id),{status:"Finished",result});}catch(e){alert(e.message);}};
+ // HEROES 11 - Tournament Open & Match Feature
+
+function renderTournaments(){
+  $("tournaments").innerHTML = tournaments.length
+  ? tournaments.map(t => `
+    <div class="team">
+      <h3>🏆 ${esc(t.name)}</h3>
+      <div class="small">टीमें: ${(t.teams||[]).map(x=>esc(x.name)).join(", ")}</div>
+      <div class="small">स्थिति: ${esc(t.status||"Upcoming")}</div>
+
+      <button onclick="openTournament('${t.id}')">
+        टूर्नामेंट खोलें
+      </button>
+
+      <div id="tour-${t.id}" style="display:none;margin-top:12px">
+        <label>Team A</label>
+        <select id="ta-${t.id}">
+          <option value="">टीम चुनें</option>
+          ${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}
+        </select>
+
+        <label>Team B</label>
+        <select id="tb-${t.id}">
+          <option value="">टीम चुनें</option>
+          ${(t.teams||[]).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}
+        </select>
+
+        <label>Overs</label>
+        <select id="ov-${t.id}">
+          <option>5</option><option>10</option>
+          <option selected>20</option><option>50</option>
+        </select>
+
+        <button onclick="createTournamentMatch('${t.id}')">
+          टूर्नामेंट मैच बनाएं
+        </button>
+
+        <h3>मैच रिकॉर्ड</h3>
+        <div id="tourmatches-${t.id}"></div>
+      </div>
+    </div>
+  `).join("")
+  : "अभी कोई टूर्नामेंट नहीं है।";
+}
+
+window.openTournament = id => {
+  const box = $("tour-"+id);
+  box.style.display = box.style.display==="none" ? "block" : "none";
+  renderTournamentMatches(id);
+};
+
+window.createTournamentMatch = async id => {
+  const t = tournaments.find(x=>x.id===id);
+  const a = (t.teams||[]).find(x=>x.id===$("ta-"+id).value);
+  const b = (t.teams||[]).find(x=>x.id===$("tb-"+id).value);
+
+  if(!a || !b) return alert("दोनों टीमें चुनें।");
+  if(a.id===b.id) return alert("दो अलग टीमें चुनें।");
+
+  try {
+    await addDoc(collection(db,"matches"),{
+      teamAId:a.id, teamA:a.name,
+      teamBId:b.id, teamB:b.name,
+      overs:Number($("ov-"+id).value),
+      runs:0,wickets:0,balls:0,innings:1,
+      status:"Live",
+      innings1Scorecard:blank(),
+      innings2Scorecard:blank(),
+      tournamentId:id,
+      tournamentName:t.name,
+      ownerId:uid,
+      createdAt:serverTimestamp()
+    });
+
+    alert("टूर्नामेंट मैच बन गया!");
+    renderTournamentMatches(id);
+  } catch(e) {
+    alert(e.message);
+  }
+};
+
+window.renderTournamentMatches = id => {
+  const box=$("tourmatches-"+id);
+  if(!box) return;
+
+  const list=matches.filter(m=>m.tournamentId===id);
+
+  box.innerHTML=list.length
+    ? list.map(m=>`
+      <div class="status">
+        <b>${esc(m.teamA)} vs ${esc(m.teamB)}</b>
+        <div>${m.runs||0}/${m.wickets||0}</div>
+        <div>${esc(m.status)}</div>
+      </div>
+    `).join("")
+    : "अभी कोई मैच नहीं है।";
+};
 </script></body></html>
